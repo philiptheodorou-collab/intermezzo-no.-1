@@ -1,0 +1,389 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<title>Intermezzi Path</title>
+
+<style>
+body {
+    margin: 0;
+    overflow: hidden;
+    background: white;
+    font-family: monospace;
+}
+
+canvas {
+    display: block;
+}
+
+#text {
+    position: absolute;
+    top: 20px;
+    left: 20px;
+    width: 500px;
+    max-height: calc(100vh - 40px);
+    overflow-y: auto;
+    background: rgba(255,255,255,0.96);
+    padding: 14px;
+    box-sizing: border-box;
+    line-height: 1.7;
+    font-size: 18px;
+}
+
+.paragraph {
+    margin-bottom: 18px;
+    opacity: 0;
+    transition: opacity 0.5s ease;
+}
+
+.paragraph.show {
+    opacity: 1;
+}
+
+#hint {
+    position: absolute;
+    bottom: 10px;
+    left: 10px;
+    color: #888;
+    font-size: 12px;
+}
+</style>
+</head>
+
+<body>
+
+<div id="text"></div>
+<div id="hint">arrow keys / wasd</div>
+<canvas id="c"></canvas>
+
+<script>
+const canvas = document.getElementById("c");
+const ctx = canvas.getContext("2d");
+
+canvas.width = window.innerWidth;
+canvas.height = window.innerHeight;
+
+const WORLD_HEIGHT = 1800;
+
+const textBox = document.getElementById("text");
+
+let cameraY = 0;
+let free = false;
+
+const player = {
+    x: 520,
+    y: WORLD_HEIGHT - 120,
+    size: 16,
+    speed: 2.5
+};
+
+const buttons = [
+{
+    x: 520,
+    y: WORLD_HEIGHT - 180,
+    text: "You shall find intermezzi in this essay,"
+},
+{
+    x: 650,
+    y: WORLD_HEIGHT - 360,
+    text: " feel free to wander about these intermezzi as you choose."
+},
+{
+    x: 430,
+    y: WORLD_HEIGHT - 540,
+    text: "They shall be vague and non-specific,"
+},
+{
+    x: 650,
+    y: WORLD_HEIGHT - 720,
+    text: " subjective to yourself as the reader;"
+},
+{
+    x: 430,
+    y: WORLD_HEIGHT - 900,
+    text: " though, hopefully, this non-specificity might create questions which then might lead to your own answers."
+},
+{
+    x: 650,
+    y: WORLD_HEIGHT - 1080,
+    text: null
+}
+];
+
+buttons.forEach((b, i) => {
+    b.w = 40;
+    b.h = 18;
+    b.hit = false;
+    b.n = i + 1;
+});
+
+const walls = [
+    {x: 380, y: 120, w: 4, h: WORLD_HEIGHT - 240},
+    {x: 760, y: 120, w: 4, h: WORLD_HEIGHT - 240},
+
+    {x: 380, y: WORLD_HEIGHT - 960, w: 220, h: 4},
+    {x: 540, y: WORLD_HEIGHT - 780, w: 220, h: 4},
+    {x: 380, y: WORLD_HEIGHT - 600, w: 220, h: 4},
+    {x: 540, y: WORLD_HEIGHT - 420, w: 220, h: 4}
+];
+
+const keys = {};
+
+window.addEventListener("keydown", e => {
+    keys[e.key.toLowerCase()] = true;
+});
+
+window.addEventListener("keyup", e => {
+    keys[e.key.toLowerCase()] = false;
+});
+
+function screenY(worldY) {
+    return worldY - cameraY;
+}
+
+function drawWalls() {
+    if(free) return;
+
+    ctx.fillStyle = "black";
+
+    walls.forEach(w => {
+        ctx.fillRect(w.x, screenY(w.y), w.w, w.h);
+    });
+}
+
+function drawButtons() {
+
+    buttons.forEach(b => {
+
+        ctx.strokeStyle = "black";
+        ctx.strokeRect(b.x, screenY(b.y), b.w, b.h);
+
+        ctx.font = "12px monospace";
+        ctx.fillStyle = b.hit ? "#999" : "#000";
+        ctx.fillText(b.n, b.x + 15, screenY(b.y) + 13);
+    });
+}
+
+function drawPlayer() {
+
+    ctx.fillStyle = "black";
+
+    ctx.fillRect(
+        player.x,
+        screenY(player.y),
+        player.size,
+        player.size
+    );
+}
+
+function collide(ax, ay, aw, ah, bx, by, bw, bh) {
+
+    return (
+        ax < bx + bw &&
+        ax + aw > bx &&
+        ay < by + bh &&
+        ay + ah > by
+    );
+}
+
+function hitWall(nx, ny) {
+
+    return walls.some(w =>
+        collide(
+            nx, ny, player.size, player.size,
+            w.x, w.y, w.w, w.h
+        )
+    );
+}
+
+function move() {
+
+    let nx = player.x;
+    let ny = player.y;
+
+    if(keys["arrowup"] || keys["w"]) ny -= player.speed;
+    if(keys["arrowdown"] || keys["s"]) ny += player.speed;
+    if(keys["arrowleft"] || keys["a"]) nx -= player.speed;
+    if(keys["arrowright"] || keys["d"]) nx += player.speed;
+
+    if(!free) {
+
+        if(!hitWall(nx, ny)) {
+            player.x = nx;
+            player.y = ny;
+        }
+
+    } else {
+
+        player.x = nx;
+        player.y = ny;
+    }
+
+    player.x = Math.max(0, Math.min(canvas.width - player.size, player.x));
+    player.y = Math.max(0, Math.min(WORLD_HEIGHT - player.size, player.y));
+
+    const targetCamera = player.y - canvas.height * 0.6;
+
+    cameraY += (targetCamera - cameraY) * 0.08;
+
+    cameraY = Math.max(
+        0,
+        Math.min(WORLD_HEIGHT - canvas.height, cameraY)
+    );
+}
+
+let currentParagraph = null;
+let currentText = "";
+
+function addText(t) {
+
+    if(!t) return;
+
+    const startsNewSentence =
+        !currentText || /^[A-Z]/.test(t.trim());
+
+    if(startsNewSentence) {
+
+        currentParagraph = document.createElement("div");
+        currentParagraph.className = "paragraph";
+        currentParagraph.textContent = t;
+
+        textBox.appendChild(currentParagraph);
+
+        requestAnimationFrame(() => {
+            currentParagraph.classList.add("show");
+        });
+
+        currentText = t;
+
+    } else {
+
+        currentText += t;
+        currentParagraph.textContent = currentText;
+    }
+
+    textBox.scrollTop = textBox.scrollHeight;
+}
+
+const audioCtx =
+    new (window.AudioContext || window.webkitAudioContext)();
+
+function randomChord() {
+
+    const now = audioCtx.currentTime;
+
+    for(let i = 0; i < 3; i++) {
+
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+
+        osc.type = "sine";
+        osc.frequency.value = 180 + Math.random() * 420;
+
+        gain.gain.setValueAtTime(0.0001, now);
+        gain.gain.linearRampToValueAtTime(0.04, now + 0.02);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + 1);
+
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+
+        osc.start(now);
+        osc.stop(now + 1);
+    }
+}
+
+function fallingSound() {
+
+    let t = audioCtx.currentTime;
+
+    for(let i = 0; i < 12; i++) {
+
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+
+        osc.type = "square";
+        osc.frequency.value = 700 - i * 50;
+
+        gain.gain.setValueAtTime(0.03, t);
+        gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.08);
+
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+
+        osc.start(t);
+        osc.stop(t + 0.08);
+
+        t += 0.04;
+    }
+}
+
+function checkButtons() {
+
+    buttons.forEach((b, i) => {
+
+        const touching =
+            collide(
+                player.x, player.y,
+                player.size, player.size,
+                b.x, b.y, b.w, b.h
+            );
+
+        if(touching) {
+
+            if(!b.hit) {
+
+                const allowed =
+                    i === 0 || buttons[i - 1].hit;
+
+                if(allowed) {
+
+                    b.hit = true;
+
+                    randomChord();
+
+                    if(b.text) {
+                        addText(b.text);
+                    }
+
+                    if(i === 5) {
+                        free = true;
+                        fallingSound();
+                    }
+                }
+
+            } else {
+
+                if(i < 5 && !b.soundPlayed) {
+
+                    randomChord();
+                    b.soundPlayed = true;
+                }
+            }
+
+        } else {
+
+            b.soundPlayed = false;
+        }
+    });
+}
+
+function loop() {
+
+    ctx.clearRect(0,0,canvas.width,canvas.height);
+
+    drawWalls();
+    drawButtons();
+
+    move();
+    checkButtons();
+
+    drawPlayer();
+
+    requestAnimationFrame(loop);
+}
+
+loop();
+</script>
+
+</body>
+</html>
